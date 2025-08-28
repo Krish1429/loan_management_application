@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:loan_management_application/screens/merchant_dashboard_screen.dart';
-import 'package:loan_management_application/screens/merchant_loans_page.dart'; // ✅ NEW screen
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'screens/admin_dashboard.dart';
-import 'screens/login_page.dart';
 import 'supabase_client.dart';
+import 'screens/login_page.dart';
+import 'screens/merchant_dashboard_screen.dart';
+import 'screens/admin_dashboard.dart';
+import 'screens/loan_borrower_dashboard.dart'; // ✅ Correct borrower screen
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
     url: 'https://zqvvqofqnpjhqsmhpvtk.supabase.co',
-    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxdnZxb2ZxbnBqaHFzbWhwdnRrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTMxNjkxMjMsImV4cCI6MjA2ODc0NTEyM30.wHVwD4TjVO40iqLtU4REpOmS1xtFs_fK6aDw0dSqYPE',
+    anonKey:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxdnZxb2ZxbnBqaHFzbWhwdnRrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTMxNjkxMjMsImV4cCI6MjA2ODc0NTEyM30.wHVwD4TjVO40iqLtU4REpOmS1xtFs_fK6aDw0dSqYPE',
   );
 
   runApp(const MyApp());
@@ -53,7 +54,7 @@ class _MyAppState extends State<MyApp> {
       if (role == 'merchant') {
         target = const MerchantDashboardScreen();
       } else if (role == 'loan_borrower') {
-        target = const MerchantLoansPage(); // ✅ Updated screen for borrower
+        target = const LoanBorrowerDashboard(); // ✅ Correct dashboard
       } else if (role == 'nbfc_admin') {
         target = const AdminDashboardScreen();
       } else {
@@ -87,6 +88,7 @@ class _MyAppState extends State<MyApp> {
     );
   }
 }
+
 
 
 

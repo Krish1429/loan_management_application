@@ -1,5 +1,3 @@
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,11 +24,6 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
   final amountController = TextEditingController(text: '5000');
   final purposeController = TextEditingController();
 
-  File? aadhaarFile;
-  File? panFile;
-  String? aadhaarFileName;
-  String? panFileName;
-
   double loanAmount = 5000;
 
   final List<String> loanTypes = [
@@ -40,50 +33,14 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
     'Personal Loan',
     'Vehicle Loan',
     'Medical Loan',
+    'Gold Loan',
+    'Agricultural Loan',
   ];
 
   final supabase = Supabase.instance.client;
 
-  Future<void> pickFile(bool isAadhaar) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-    );
-    if (result != null && result.files.single.path != null) {
-      setState(() {
-        if (isAadhaar) {
-          aadhaarFile = File(result.files.single.path!);
-          aadhaarFileName = result.files.single.name;
-        } else {
-          panFile = File(result.files.single.path!);
-          panFileName = result.files.single.name;
-        }
-      });
-    }
-  }
-
-  Future<String?> uploadFile(File file, String fileName) async {
-    final userId = supabase.auth.currentUser!.id;
-    final path = 'documents/$userId/$fileName';
-    final storage = supabase.storage.from('documents');
-
-    final response = await storage.upload(path, file, fileOptions: const FileOptions(upsert: true));
-    if (response.isEmpty) {
-      // Upload success returns empty string per docs
-      return storage.getPublicUrl(path);
-    }
-    return null;
-  }
-
   Future<void> submitLoan() async {
     if (!_formKey.currentState!.validate()) return;
-
-    if (aadhaarFile == null || panFile == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please upload Aadhaar and PAN files')),
-      );
-      return;
-    }
 
     if (loanAmount < 5000) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,28 +76,14 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
     setState(() => isLoading = true);
 
     try {
-      final aadhaarUrl = await uploadFile(aadhaarFile!, aadhaarFileName ?? 'aadhaar.pdf');
-      final panUrl = await uploadFile(panFile!, panFileName ?? 'pan.pdf');
+      // ✅ Get merchant (referrer)
+      final currentUser = supabase.auth.currentUser;
+      if (currentUser == null) throw Exception('User not logged in');
 
-      if (aadhaarUrl == null || panUrl == null) {
-        throw Exception('Failed to upload documents');
-      }
+      final merchantId = currentUser.id;
 
-      final userId = supabase.auth.currentUser!.id;
-
-      // Fetch merchant name from user_profiles table
-      final userProfileResponse = await supabase
-          .from('user_profiles')
-          .select('username')
-          .eq('id', userId)
-          .single();
-
-      final merchantName = userProfileResponse.data?['username'] ?? 'Unknown';
-
-      // Insert loan record
-      final insertResponse = await supabase.from('loans').insert({
-        'user_id': userId,
-        'referred_by': userId,
+      // ✅ Ensure borrower exists in user_profiles
+      final borrowerData = {
         'first_name': firstNameController.text.trim(),
         'last_name': lastNameController.text.trim(),
         'dob': dobController.text.trim(),
@@ -150,27 +93,35 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
         'pan_number': panNumberController.text.trim(),
         'occupation': occupationController.text.trim(),
         'monthly_income': double.tryParse(incomeController.text.trim()) ?? 0,
+      };
+
+      // Insert borrower profile (you may want to check duplicates by Aadhaar/phone)
+      final borrowerResponse = await supabase.from('user_profiles').insert(borrowerData).select().single();
+
+      final borrowerId = borrowerResponse['id'];
+
+      // ✅ Insert loan linked to borrower + referred_by merchant
+      await supabase.from('loans').insert({
+        'user_id': borrowerId, // borrower
+        'referred_by': merchantId, // merchant who referred
         'loan_amount': loanAmount,
         'loan_purpose': purposeController.text.trim(),
-        'aadhaar_url': aadhaarUrl,
-        'pan_url': panUrl,
+        'status': 'pending',
       });
 
-      // Notify admin users
-      final adminUsersResponse = await supabase
-          .from('user_profiles')
-          .select('id')
-          .eq('sign_up_as', 'NBFC Admin');
+      // ✅ Notify all admins
+      final merchantProfile = await supabase.from('user_profiles').select('username').eq('id', merchantId).single();
+      final merchantName = merchantProfile['username'] ?? 'Merchant';
 
-      if (adminUsersResponse.error == null) {
-        final adminUsers = adminUsersResponse.data as List<dynamic>;
-        for (var admin in adminUsers) {
-          await supabase.from('notifications').insert({
-            'user_id': admin['id'],
-            'message': 'Merchant $merchantName referred a new loan.',
-            'type': 'loan',
-          });
-        }
+      final adminUsersResponse = await supabase.from('user_profiles').select('id').eq('sign_up_as', 'NBFC Admin');
+      final adminUsers = adminUsersResponse as List<dynamic>;
+
+      for (var admin in adminUsers) {
+        await supabase.from('notifications').insert({
+          'user_id': admin['id'],
+          'message': 'Merchant $merchantName referred a new loan.',
+          'type': 'loan',
+        });
       }
 
       if (context.mounted) {
@@ -195,7 +146,7 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    DateTime initialDate = DateTime.now().subtract(const Duration(days: 365 * 18)); // 18 years ago
+    DateTime initialDate = DateTime.now().subtract(const Duration(days: 365 * 18));
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: initialDate,
@@ -204,7 +155,7 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
     );
     if (picked != null) {
       setState(() {
-        dobController.text = picked.toIso8601String().split('T').first; // YYYY-MM-DD
+        dobController.text = picked.toIso8601String().split('T').first;
       });
     }
   }
@@ -255,11 +206,7 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
                   ),
                 ),
                 readOnly: true,
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'This field is required';
-                  // You could add more date validation here
-                  return null;
-                },
+                validator: _required,
               ),
               TextFormField(
                 controller: phoneController,
@@ -304,7 +251,6 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
                 keyboardType: TextInputType.number,
                 validator: _required,
               ),
-
               const SizedBox(height: 16),
               const Align(
                 alignment: Alignment.centerLeft,
@@ -312,7 +258,7 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
               ),
               Slider(
                 value: loanAmount,
-                min: 5000,
+                min: 0,
                 max: 65000,
                 divisions: 13,
                 label: '₹${loanAmount.toInt()}',
@@ -323,51 +269,16 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
                   });
                 },
               ),
-
               DropdownButtonFormField<String>(
                 decoration: const InputDecoration(labelText: 'Loan Purpose'),
-                items: loanTypes
-                    .map((type) => DropdownMenuItem(value: type, child: Text(type)))
-                    .toList(),
+                items: loanTypes.map((type) => DropdownMenuItem(value: type, child: Text(type))).toList(),
                 onChanged: (value) {
                   setState(() {
                     purposeController.text = value ?? '';
                   });
                 },
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'Please select a loan purpose';
-                  return null;
-                },
+                validator: _required,
               ),
-
-              const SizedBox(height: 20),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.upload_file),
-                      label: Text(aadhaarFileName ?? 'Upload Aadhaar (PDF)'),
-                      onPressed: () => pickFile(true),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.upload_file),
-                      label: Text(panFileName ?? 'Upload PAN (PDF)'),
-                      onPressed: () => pickFile(false),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
               const SizedBox(height: 30),
               SizedBox(
                 width: double.infinity,
@@ -392,8 +303,4 @@ class _ReferralLoanPageState extends State<ReferralLoanPage> {
 
 
 
-
-// ✅ You can now copy/paste this into ApplyLoanPage with just one change:
-// Remove the `referred_by` field in the `loan` map when inserting
-// I can send that version next if you'd like!
 

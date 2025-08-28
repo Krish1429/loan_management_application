@@ -24,7 +24,7 @@ class _ReferredLoansScreenState extends State<ReferredLoansScreen> {
     final response = await supabase
         .from('loans')
         .select()
-        .eq('referred_by', userId)
+        .eq('referred_by', 'userId')
         .order('created_at', ascending: false);
 
     setState(() {

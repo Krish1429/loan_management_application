@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../supabase_client.dart';
-import 'upload_documents_page.dart'; // Make sure this file exists
+import 'upload_documents_page.dart'; // ✅ Ensure this file exists
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -17,9 +17,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     fetchNotifications();
-    markAllAsRead(); // Optional: mark all as read when screen opens
+    markAllAsRead(); // ✅ Mark all as read when opening screen
   }
 
+  /// Fetch notifications for current user
   Future<void> fetchNotifications() async {
     final userId = supabase.auth.currentUser!.id;
 
@@ -35,23 +36,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     });
   }
 
+  /// Mark all user's unread notifications as read
   Future<void> markAllAsRead() async {
     final userId = supabase.auth.currentUser!.id;
 
     await supabase
         .from('notifications')
         .update({'is_read': true})
-        .eq('user_id', userId)
+        .eq('user_id', userId) // ✅ Fix: match user_id not id
         .eq('is_read', false);
   }
 
+  /// Handle notification tap → check loan status → navigate if approved
   void handleNotificationTap(Map<String, dynamic> notification) async {
-    print("Tapped Notification: $notification"); // ✅ DEBUG LOG
+    debugPrint("📩 Tapped Notification: $notification");
 
     final loanId = notification['loan_id'];
     final type = notification['type'];
 
-    // Handle only loan-type notifications with valid loan_id
     if (type != 'loan' || loanId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No Loan ID found for this notification')),
@@ -62,7 +64,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     try {
       final loan = await supabase
           .from('loans')
-          .select('status')
+          .select('id, status') // ✅ Fetch loan id + status
           .eq('id', loanId)
           .maybeSingle();
 
@@ -74,21 +76,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       }
 
       if (loan['status'] == 'approved') {
+        // ✅ Navigate to UploadDocumentsPage if approved
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => UploadDocumentsPage(loanId: loanId),
+            builder: (_) => UploadDocumentsPage(loanId: loan['id'].toString()),
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('This loan is ${loan['status']}. Upload not allowed.'),
+            content: Text(
+              'This loan is currently "${loan['status']}". Upload not allowed.',
+            ),
           ),
         );
       }
     } catch (e) {
-      print('Error checking loan status: $e');
+      debugPrint('❌ Error checking loan status: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Error checking loan status')),
       );
@@ -110,9 +115,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     return GestureDetector(
                       onTap: () => handleNotificationTap(n),
                       child: Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
                         child: ListTile(
-                          leading: const Icon(Icons.notifications_active),
+                          leading: Icon(
+                            n['is_read'] == true
+                                ? Icons.notifications_none
+                                : Icons.notifications_active,
+                            color: n['is_read'] == true
+                                ? Colors.grey
+                                : Colors.blue,
+                          ),
                           title: Text(n['message'] ?? ''),
                           subtitle: Text('Type: ${n['type'] ?? ''}'),
                           trailing: Text(
@@ -127,6 +142,3 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 }
-
-
-

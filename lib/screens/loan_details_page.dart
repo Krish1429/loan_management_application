@@ -7,8 +7,11 @@ class LoanDetailsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Borrower data (joined as user_profiles)
     final borrower = loanData['user_profiles'];
-    final merchant = loanData['referred_by'];
+    // Merchant data (joined as referred_by -> user_profiles)
+    final merchant = loanData['referred_by']?['user_profiles'];
+
     final amount = loanData['loan_amount'];
     final purpose = loanData['loan_purpose'];
     final status = loanData['status'];
@@ -23,17 +26,43 @@ class LoanDetailsPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: ListView(
           children: [
-            Text('Name: ${borrower?['name'] ?? '-'}', style: const TextStyle(color: Colors.white)),
-            Text('Address: ${borrower?['address'] ?? '-'}', style: const TextStyle(color: Colors.white)),
-            Text('Amount: ₹${amount?.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white)),
-            Text('Purpose: $purpose', style: const TextStyle(color: Colors.white)),
-            Text('Status: $status', style: const TextStyle(color: Colors.white)),
-            Text('Referred By: ${merchant?['username'] ?? 'Direct'}', style: const TextStyle(color: Colors.white)),
+            Text(
+              'Borrower Name: ${borrower?['username'] ?? '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            Text(
+              'Borrower Address: ${borrower?['address'] ?? '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            Text(
+              'Borrower Age: ${borrower?['age']?.toString() ?? '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Amount: ₹${amount != null ? amount.toStringAsFixed(2) : '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            Text(
+              'Purpose: ${purpose ?? '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            Text(
+              'Status: ${status ?? '-'}',
+              style: const TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Referred By: ${merchant?['username'] ?? 'Direct Application'}',
+              style: const TextStyle(color: Colors.white),
+            ),
           ],
         ),
       ),
     );
   }
 }
+
+
 
 

@@ -27,10 +27,12 @@ class _LoanBorrowerDashboardState extends State<LoanBorrowerDashboard> {
 
   Future<void> fetchUserProfile() async {
     final userId = supabase.auth.currentUser?.id;
+    if (userId == null) return;
+
     final response = await supabase
         .from('user_profiles')
         .select('username')
-        .eq('id', userId)
+        .eq('id', userId) // ✅ fixed
         .single();
 
     setState(() {
@@ -106,11 +108,12 @@ class _LoanBorrowerDashboardState extends State<LoanBorrowerDashboard> {
 
   void openProfileSheet() async {
     final userId = supabase.auth.currentUser?.id;
+    if (userId == null) return;
 
     final profile = await supabase
         .from('user_profiles')
         .select()
-        .eq('id', userId)
+        .eq('id', userId) // ✅ fixed here too
         .single();
 
     final usernameController =
@@ -376,13 +379,3 @@ class _LoanBorrowerDashboardState extends State<LoanBorrowerDashboard> {
     );
   }
 }
-
-
-
-
-
-
-
-
-
-

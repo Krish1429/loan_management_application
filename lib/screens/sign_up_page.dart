@@ -30,6 +30,7 @@ class _SignUpPageState extends State<SignUpPage> {
     final password = passwordController.text;
 
     try {
+      // Step 1: Sign up user in Supabase Auth
       final response = await supabase.auth.signUp(
         email: email,
         password: password,
@@ -37,14 +38,14 @@ class _SignUpPageState extends State<SignUpPage> {
 
       final user = response.user;
       if (user != null) {
+        // Step 2: Insert into user_profiles with role
         await supabase.from('user_profiles').insert({
-          'id': user.id,
+          'id': user.id, // Must match auth.users.id
           'username': nameController.text.trim(),
           'email': email,
-          
-          'sign_up_as': selectedRole,
           'phone': phoneController.text.trim(),
           'age': int.tryParse(ageController.text.trim()) ?? 0,
+          'role': selectedRole, // 👈 changed from sign_up_as → role
         });
 
         if (mounted) {
@@ -182,7 +183,10 @@ class _SignUpPageState extends State<SignUpPage> {
                     MaterialPageRoute(builder: (_) => const LoginPage()),
                   );
                 },
-                child: const Text("Already have an account? Login", style: TextStyle(color: Colors.white70)),
+                child: const Text(
+                  "Already have an account? Login",
+                  style: TextStyle(color: Colors.white70),
+                ),
               ),
             ],
           ),
@@ -191,5 +195,6 @@ class _SignUpPageState extends State<SignUpPage> {
     );
   }
 }
+
 
 

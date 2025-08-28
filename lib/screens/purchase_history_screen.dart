@@ -26,7 +26,7 @@ class _PurchaseHistoryScreenState extends State<PurchaseHistoryScreen> {
       final response = await supabase
           .from('purchases')
           .select('*, product_id(name, description, price)')
-          .eq('user_id', userId)
+          .eq('user_id', 'userId')
           .order('created_at', ascending: false);
 
       setState(() {

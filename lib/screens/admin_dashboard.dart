@@ -5,7 +5,6 @@ import '../../supabase_client.dart';
 import '../screens/all_loan_page.dart';
 import '../screens/pending_loan_page.dart';
 import '../screens/accepted_loan_page.dart';
-
 import '../screens/login_page.dart'; // for logout
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -21,6 +20,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int acceptedLoans = 0;
   Map<String, int> loanPurposeCounts = {};
   String? userEmail;
+  List<Map<String, dynamic>> allLoans = [];
 
   @override
   void initState() {
@@ -33,13 +33,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final loans = await supabase.from('loans').select();
 
     setState(() {
+      allLoans = List<Map<String, dynamic>>.from(loans);
+
       totalLoans = loans.length;
-      pendingLoans = loans.where((l) => l['status'] == 'pending').length;
-      acceptedLoans = loans.where((l) => l['status'] == 'approved').length;
+      pendingLoans = loans
+          .where((l) => (l['status'] ?? '').toString().toLowerCase() == 'pending')
+          .length;
+      acceptedLoans = loans
+          .where((l) => (l['status'] ?? '').toString().toLowerCase() == 'approved')
+          .length;
 
       loanPurposeCounts = {};
       for (var loan in loans) {
-        final purpose = loan['loan_purpose'] ?? 'Unknown';
+        final purpose = (loan['loan_purpose'] ?? 'Unknown').toString().trim();
         loanPurposeCounts[purpose] = (loanPurposeCounts[purpose] ?? 0) + 1;
       }
     });
@@ -60,7 +66,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 const SizedBox(height: 8),
                 Text(title, style: const TextStyle(color: Colors.white)),
                 const SizedBox(height: 8),
-                Text("$count applications", style: const TextStyle(fontSize: 18, color: Colors.white)),
+                Text(
+                  "$count",
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white),
+                ),
               ],
             ),
           ),
@@ -79,13 +88,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     return List.generate(purposes.length, (i) {
       final value = loanPurposeCounts[purposes[i]]!;
-      final percentage = (value / total) * 100;
+      final percentage = (total > 0) ? (value / total) * 100 : 0;
       return PieChartSectionData(
         color: colors[i % colors.length],
         value: value.toDouble(),
         title: '${purposes[i]} (${percentage.toStringAsFixed(1)}%)',
-        radius: 60,
-        titleStyle: const TextStyle(color: Colors.white, fontSize: 10),
+        radius: 70,
+        titleStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       );
     });
   }
@@ -141,7 +154,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ListTile(
               leading: const Icon(Icons.dashboard, color: Colors.white),
               title: const Text('Dashboard', style: TextStyle(color: Colors.white)),
-              onTap: () {}, // current page
+              onTap: () {},
             ),
             ListTile(
               leading: const Icon(Icons.list_alt, color: Colors.white),
@@ -204,22 +217,61 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          "Loan Purpose Distribution",
-                          style: TextStyle(color: Colors.white, fontSize: 18),
-                        ),
+                      const Text(
+                        "Loan Purpose Distribution",
+                        style: TextStyle(color: Colors.white, fontSize: 18),
                       ),
                       const SizedBox(height: 16),
                       Expanded(
-                        child: PieChart(
-                          PieChartData(
-                            sections: getChartSections(),
-                            sectionsSpace: 2,
-                            centerSpaceRadius: 40,
-                          ),
+                        flex: 2,
+                        child: loanPurposeCounts.isNotEmpty
+                            ? PieChart(
+                                PieChartData(
+                                  sections: getChartSections(),
+                                  sectionsSpace: 2,
+                                  centerSpaceRadius: 40,
+                                ),
+                              )
+                            : const Center(
+                                child: Text(
+                                  "No data available",
+                                  style: TextStyle(color: Colors.white54),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        "Recent Loans",
+                        style: TextStyle(color: Colors.white, fontSize: 16),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        flex: 3,
+                        child: ListView.builder(
+                          itemCount: allLoans.length,
+                          itemBuilder: (context, index) {
+                            final loan = allLoans[index];
+                            final merchantName = loan['first_name'] ?? "Borrower";
+                            return Card(
+                              color: Colors.grey[850],
+                              child: ListTile(
+                                title: Text(
+                                  "Loan: ${loan['loan_purpose'] ?? 'N/A'}",
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                                subtitle: Text(
+                                  "Borrower: $merchantName",
+                                  style: const TextStyle(color: Colors.white70),
+                                ),
+                                trailing: Text(
+                                  loan['status'] ?? 'N/A',
+                                  style: const TextStyle(color: Colors.greenAccent),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -233,15 +285,5 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 }
-
-
-
-
-
-
-
-
-
-
 
 

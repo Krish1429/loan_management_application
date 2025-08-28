@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class UploadDocumentsPage extends StatefulWidget {
   final String loanId;
@@ -27,8 +28,11 @@ class _UploadDocumentsPageState extends State<UploadDocumentsPage> {
   ];
 
   final Map<String, PlatformFile?> selectedFiles = {};
+  List<Map<String, dynamic>> uploadedDocs = [];
   bool isApproved = false;
   bool isLoading = true;
+
+  final supabase = Supabase.instance.client;
 
   @override
   void initState() {
@@ -36,40 +40,36 @@ class _UploadDocumentsPageState extends State<UploadDocumentsPage> {
     checkLoanStatus();
   }
 
+  /// ✅ Check loan status & fetch already uploaded docs
   Future<void> checkLoanStatus() async {
     try {
-      final loan = await Supabase.instance.client
+      final loan = await supabase
           .from('loans')
-          .select('''
-            *,
-            borrower:user_profiles!loans_user_id_fkey(name, address),
-            merchant:user_profiles!fk_referred_by(username)
-          ''')
+          .select('status')
           .eq('id', widget.loanId)
           .maybeSingle();
 
-      if (loan != null && loan['status'] == 'approved') {
-        setState(() {
-          isApproved = true;
-          isLoading = false;
-        });
-      } else {
-        setState(() {
-          isApproved = false;
-          isLoading = false;
-        });
-      }
-    } catch (e) {
+      final docs = await supabase
+          .from('merchant_documents')
+          .select()
+          .eq('loan_id', widget.loanId);
+
       setState(() {
-        isApproved = false;
+        isApproved = loan != null && loan['status'] == 'approved';
+        uploadedDocs = List<Map<String, dynamic>>.from(docs);
         isLoading = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error checking loan status')),
-      );
+    } catch (e) {
+      setState(() => isLoading = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error checking loan status: $e')),
+        );
+      }
     }
   }
 
+  /// ✅ File Picker for each document
   Future<void> pickFile(String docType) async {
     final result = await FilePicker.platform.pickFiles(type: FileType.any);
     if (result != null && result.files.isNotEmpty) {
@@ -77,12 +77,19 @@ class _UploadDocumentsPageState extends State<UploadDocumentsPage> {
     }
   }
 
+  /// ✅ Upload all selected documents to Supabase storage & DB
   Future<void> uploadAll() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
+    final user = supabase.auth.currentUser;
+    if (user == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("User not logged in")),
+        );
+      }
+      return;
+    }
 
-    final storage = Supabase.instance.client.storage;
-    const bucket = 'documents'; // Ensure bucket exists in Supabase
+    const bucket = 'documents'; // ✅ Ensure this bucket exists
 
     try {
       for (final entry in selectedFiles.entries) {
@@ -91,32 +98,62 @@ class _UploadDocumentsPageState extends State<UploadDocumentsPage> {
         if (file == null) continue;
 
         final filePath =
-            'merchant_uploads/${user.id}/${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+            'merchant_uploads/${user.id}/${widget.loanId}_${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+
+        // ✅ Upload as bytes
         final fileBytes = File(file.path!).readAsBytesSync();
 
-        await storage
-            .from(bucket)
-            .uploadBinary(filePath, fileBytes, fileOptions: FileOptions(upsert: true));
-        final publicUrl = storage.from(bucket).getPublicUrl(filePath);
+        await supabase.storage.from(bucket).uploadBinary(
+              filePath,
+              fileBytes,
+              fileOptions: const FileOptions(upsert: true),
+            );
 
-        await Supabase.instance.client.from('merchant_documents').insert({
+        // ✅ Get public URL
+        final publicUrl = supabase.storage.from(bucket).getPublicUrl(filePath);
+
+        // ✅ Save metadata in DB
+        await supabase.from('merchant_documents').insert({
           'loan_id': widget.loanId,
           'merchant_id': user.id,
           'document_type': docType,
           'file_url': publicUrl,
+          'uploaded_at': DateTime.now().toIso8601String(),
         });
       }
 
+      // ✅ Optional: notify admin
+      await supabase.from('notifications').insert({
+        'user_id': user.id,
+        'loan_id': widget.loanId,
+        'message': 'Merchant uploaded documents for loan ${widget.loanId}',
+        'type': 'document_upload',
+        'status': 'unread',
+      });
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Documents uploaded successfully')),
+        const SnackBar(content: Text('Documents uploaded successfully ✅')),
       );
 
-      Navigator.pop(context); // or navigate elsewhere
+      // Refresh uploaded docs
+      await checkLoanStatus();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error uploading documents: $e')),
+      );
+    }
+  }
+
+  /// ✅ Open file URL in browser
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open file URL')),
       );
     }
   }
@@ -153,34 +190,66 @@ class _UploadDocumentsPageState extends State<UploadDocumentsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          for (final doc in requiredDocs)
-            Card(
-              color: Colors.grey[900],
-              child: ListTile(
-                title: Text(doc, style: const TextStyle(color: Colors.white)),
-                subtitle: selectedFiles[doc] != null
-                    ? Text(selectedFiles[doc]!.name,
-                        style: const TextStyle(color: Colors.greenAccent))
-                    : const Text("No file selected",
-                        style: TextStyle(color: Colors.white70)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.upload_file,
+          if (uploadedDocs.isNotEmpty) ...[
+            const Text("Already Uploaded Documents",
+                style: TextStyle(color: Colors.white, fontSize: 18)),
+            const SizedBox(height: 10),
+            for (final doc in uploadedDocs)
+              Card(
+                color: Colors.grey[900],
+                child: ListTile(
+                  leading: const Icon(Icons.insert_drive_file,
                       color: Colors.deepPurpleAccent),
-                  onPressed: () => pickFile(doc),
+                  title: Text(doc['document_type'],
+                      style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(
+                    doc['file_url'],
+                    style: const TextStyle(color: Colors.greenAccent),
+                  ),
+                  onTap: () => _openUrl(doc['file_url']),
                 ),
               ),
-            ),
+            const SizedBox(height: 20),
+          ],
+          const Text("Pending Documents",
+              style: TextStyle(color: Colors.white, fontSize: 18)),
+          const SizedBox(height: 10),
+          for (final doc in requiredDocs)
+            if (!uploadedDocs
+                .any((uploaded) => uploaded['document_type'] == doc))
+              Card(
+                color: Colors.grey[900],
+                child: ListTile(
+                  title: Text(doc, style: const TextStyle(color: Colors.white)),
+                  subtitle: selectedFiles[doc] != null
+                      ? Text(
+                          selectedFiles[doc]!.name,
+                          style: const TextStyle(color: Colors.greenAccent),
+                        )
+                      : const Text(
+                          "No file selected",
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.upload_file,
+                        color: Colors.deepPurpleAccent),
+                    onPressed: () => pickFile(doc),
+                  ),
+                ),
+              ),
           const SizedBox(height: 20),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepPurple,
-              shape:
-                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
-              minimumSize: const Size.fromHeight(50),
+          if (selectedFiles.isNotEmpty)
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(25),
+                ),
+                minimumSize: const Size.fromHeight(50),
+              ),
+              onPressed: uploadAll,
+              child: const Text("Submit Documents"),
             ),
-            onPressed: uploadAll,
-            child: const Text("Submit Documents"),
-          ),
         ],
       ),
     );

@@ -22,7 +22,7 @@ class _DirectLoanBorrowersScreenState extends State<DirectLoanBorrowersScreen> {
     final response = await supabase
         .from('loans')
         .select()
-        .is_('referred_by', null) // Borrower-applied loans
+        .isFilter('referred_by', null) // Borrower-applied loans
         .order('created_at', ascending: false);
 
     setState(() {

@@ -5,7 +5,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../supabase_client.dart';
 
 class ApplyLoanPage extends StatefulWidget {
-  const ApplyLoanPage({super.key});
+  final String? referredBy; 
+  // 👆 Pass merchantId here if referral loan, otherwise null for direct loan.
+
+  const ApplyLoanPage({super.key, this.referredBy});
 
   @override
   State<ApplyLoanPage> createState() => _ApplyLoanPageState();
@@ -39,6 +42,8 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
     'Personal Loan',
     'Vehicle Loan',
     'Medical Loan',
+    'Gold Loan',
+    'Agricultural Loan',
   ];
 
   double loanAmount = 0;
@@ -69,8 +74,7 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
     final response = await storage.upload(path, file, fileOptions: const FileOptions(upsert: true));
     if (response.isEmpty) return null;
 
-    final url = storage.getPublicUrl(path);
-    return url;
+    return storage.getPublicUrl(path);
   }
 
   Future<void> submitLoan() async {
@@ -117,11 +121,13 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
     setState(() => isLoading = true);
 
     try {
-      final aadhaarUrl = await uploadFile(aadhaarFile!, 'aadhaar_file');
-      final panUrl = await uploadFile(panFile!, 'pan_file');
+      final aadhaarUrl = await uploadFile(aadhaarFile!, 'aadhaar_file.pdf');
+      final panUrl = await uploadFile(panFile!, 'pan_file.pdf');
 
-      await supabase.from('loans').insert({
-        'user_id': supabase.auth.currentUser!.id,
+      final userId = supabase.auth.currentUser!.id;
+
+      final loanData = {
+        'user_id': userId,   // ✅ always borrower’s UID
         'first_name': firstNameController.text.trim(),
         'last_name': lastNameController.text.trim(),
         'dob': dobController.text.trim(),
@@ -135,11 +141,19 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
         'loan_purpose': purposeController.text.trim(),
         'aadhaar_url': aadhaarUrl,
         'pan_url': panUrl,
-      });
+        'status': 'pending',
+      };
+
+      // 👇 Only set if referred
+      if (widget.referredBy != null) {
+        loanData['referred_by'] = widget.referredBy;
+      }
+
+      await supabase.from('loans').insert(loanData);
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Loan request submitted')),
+          const SnackBar(content: Text('Loan request submitted successfully')),
         );
         Navigator.pop(context);
       }
@@ -193,13 +207,13 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
               const SizedBox(height: 16),
               const Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Loan Amount (₹0 - ₹65,000)', style: TextStyle(fontSize: 16)),
+                child: Text('Loan Amount (₹5,000 - ₹65,000)', style: TextStyle(fontSize: 16)),
               ),
               Slider(
                 value: loanAmount,
                 min: 0,
                 max: 65000,
-                divisions: 13,
+                divisions: 65,
                 label: '₹${loanAmount.toInt()}',
                 onChanged: (value) {
                   setState(() {
@@ -263,4 +277,7 @@ class _ApplyLoanPageState extends State<ApplyLoanPage> {
     return null;
   }
 }
+
+
+
 
